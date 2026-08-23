@@ -34,16 +34,44 @@ const VOCODER_FRAMES = 2048;
 const AUTO_TAPE_ST = 0.5;
 
 // ---- images ------------------------------------------------
-// A Blob in, an Img for the codec. createImageBitmap without color
-// space conversion, because the STGC header lives in exact pixel
-// values.
+// A Blob in, an Img for the codec. The payload is the pixel values,
+// so they must arrive byte-exact — but a PNG color chunk is an
+// invitation to convert them, and Safari accepts it even when
+// createImageBitmap is told not to. Converted RGB reads as noise
+// while the alpha-borne header still parses, so the file reports
+// "no loops" rather than damage. Dropping the color chunks first
+// makes the file untagged: the browser assumes sRGB, the canvas is
+// sRGB, and the conversion is a no-op everywhere.
+
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47];
+const COLOR_CHUNKS = new Set(["iCCP", "sRGB", "gAMA", "cHRM", "cICP"]);
+
+async function stripColorChunks(blob) {
+  const d = new Uint8Array(await blob.arrayBuffer());
+  if (d.length < 8 || PNG_SIG.some((b, i) => d[i] !== b)) return blob;
+  const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const parts = [d.subarray(0, 8)];
+  for (let i = 8; i + 12 <= d.length; ) {
+    const len = dv.getUint32(i);
+    const type = String.fromCharCode(d[i + 4], d[i + 5], d[i + 6], d[i + 7]);
+    const end = i + 12 + len;
+    if (end > d.length) break;
+    if (!COLOR_CHUNKS.has(type)) parts.push(d.subarray(i, end));
+    if (type === "IEND") return new Blob(parts, { type: "image/png" });
+    i = end;
+  }
+  // Never reached IEND: not a whole PNG. Hand back the original and
+  // let createImageBitmap say what is wrong with it.
+  return blob;
+}
 
 async function imgFromBlob(blob) {
+  const clean = await stripColorChunks(blob);
   let bmp;
   try {
-    bmp = await createImageBitmap(blob, { colorSpaceConversion: "none" });
+    bmp = await createImageBitmap(clean, { colorSpaceConversion: "none" });
   } catch (_) {
-    bmp = await createImageBitmap(blob);
+    bmp = await createImageBitmap(clean);
   }
   const W = bmp.width;
   const H = bmp.height;
@@ -1293,4 +1321,12 @@ class Engine {
   }
 }
 
-export { imgFromBlob, read, Transport, Deck, Engine, VOCODER_FRAMES };
+export {
+  stripColorChunks,
+  imgFromBlob,
+  read,
+  Transport,
+  Deck,
+  Engine,
+  VOCODER_FRAMES,
+};
