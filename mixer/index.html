@@ -76,24 +76,58 @@
       .beats--track {
         height: 0.375rem;
       }
-      /* the transport: label, control, label, control — wrapping into one
-         readable band instead of a row that breaks wherever it runs out */
-      .mixgrid {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--ht-space-2) var(--ht-space-4);
-        width: 100%;
+      /* ── the module grammar ───────────────────────────────────────────
+         Everything is a module: a cell with two bands — controls on top,
+         words and readouts at the foot. The foot's height is reserved
+         even when it is empty, so no state change ever moves a control.
+         The transport is a row of them; a card is a lattice of them. */
+      .mod {
+        display: grid;
+        grid-template-rows: 1fr auto;
+        gap: var(--ht-space-2);
+        padding: var(--ht-space-3) var(--ht-space-4);
+        min-width: 0;
+        background: var(--ht-paper);
       }
-      .mixgrid > label {
+      .mod__band {
+        display: flex;
+        gap: var(--ht-space-3);
+        align-items: flex-start;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .mod__foot {
+        display: flex;
+        gap: var(--ht-space-2);
+        align-items: flex-end;
+        min-height: 1.2rem;
+      }
+      .mod__foot > span,
+      .mod__foot > label {
         font-family: var(--ht-font-mono);
         font-size: var(--ht-text-small);
         opacity: 0.5;
       }
-      .mixgrid > input[type="number"] {
+
+      /* the transport: one row of modules, each value over its word */
+      .mixgrid {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+      }
+      .mixgrid > .mod {
+        padding-block: var(--ht-space-2);
+      }
+      .mixgrid > .mod:first-child {
+        padding-inline-start: 0;
+      }
+      .mixgrid > .mod + .mod {
+        border-inline-start: var(--ht-hairline) solid var(--ht-line);
+      }
+      .mixgrid input[type="number"] {
         width: 5rem;
       }
-      .mixgrid > input[type="range"] {
+      .mixgrid input[type="range"] {
         width: 8rem;
       }
 
@@ -125,17 +159,60 @@
       }
 
       /* ── a deck card ──────────────────────────────────────────────────
-         Four groups with one space between them, and nothing that moves
-         when a setting changes: what it is, beside its level strip and its
-         housekeeping; how it plays; the knobs that shape it; the one
-         button that turns the mix around it. Variable pieces sit at the
-         tail of their group, so a state change never shifts a control. */
+         The identity band — title and one readout line — then the rack:
+         a lattice of modules whose hairlines come from a 1px gap over a
+         line-colored ground, so any wrap pattern stays ruled. Narrow
+         screens stack the rack; 12 columns put it on two rows; 24 put
+         the whole voice on one. The spans always fill their row, which
+         is what keeps the lattice free of dead cells. */
       .deckcard {
         display: flex;
         flex-direction: column;
         gap: var(--ht-space-4);
         padding-block: var(--ht-space-3);
         border-block-start: var(--ht-hairline) solid var(--ht-line);
+      }
+      .modrow {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: var(--ht-hairline);
+        width: 100%;
+        border: var(--ht-hairline) solid var(--ht-line);
+        background: var(--ht-line);
+      }
+      .mod--play { grid-column: span 3; }
+      .mod--clock { grid-column: span 3; }
+      .mod--range { grid-column: span 2; }
+      .mod--tone { grid-column: span 4; }
+      .mod--pitch { grid-column: span 3; }
+      .mod--out { grid-column: span 3; }
+      .mod--ops { grid-column: span 6; }
+      @media (min-width: 60rem) {
+        .modrow { grid-template-columns: repeat(12, 1fr); }
+        .mod--pitch { grid-column: span 4; }
+        .mod--out { grid-column: span 5; }
+        .mod--ops { grid-column: span 3; }
+      }
+      @media (min-width: 88rem) {
+        .modrow { grid-template-columns: repeat(24, 1fr); }
+      }
+      /* the octave and key cluster, beside the pitch knob it acts on */
+      .pitchops {
+        display: flex;
+        flex-direction: column;
+        gap: var(--ht-space-2);
+      }
+      .pitchops > div {
+        display: flex;
+        gap: var(--ht-space-2);
+      }
+      .mod--out .mod__band > button,
+      .mod--ops .mod__band > button {
+        min-width: 0;
+        padding-inline: var(--ht-space-2);
+      }
+      .mod--out .mod__band > button {
+        align-self: center;
       }
       /* the deck's voices, as their pictures: tap one to open its
          card, tap it again to fold the deck down to thumbnails */
@@ -180,24 +257,11 @@
           transparent 0
         );
       }
-      .deckcard__top {
-        display: grid;
-        grid-template-columns: 1fr auto auto;
-        gap: var(--ht-space-3);
-        align-items: start;
-      }
       .deckcard__id {
         min-width: 0;
         display: flex;
         flex-direction: column;
         gap: var(--ht-space-2);
-      }
-      /* the form sits at the foot of its column, so it lines up with the
-         bottom of the level strip beside it instead of leaving a band of
-         nothing between the readouts and the controls */
-      .deckcard__plays {
-        margin-block-start: auto;
-        padding-block-start: var(--ht-space-2);
       }
       .deckcard__title {
         overflow: hidden;
@@ -222,29 +286,6 @@
         block-size: var(--ht-control-size-sm);
         cursor: row-resize;
         padding: 0;
-      }
-      /* pan, level, mute: where the voice sits and how loud — a console
-         strip, apart from the knobs that shape its tone. Ends align, so
-         mute closes the row against the two labels. */
-      .deckcard__strip {
-        display: flex;
-        align-items: end;
-        gap: var(--ht-space-3);
-      }
-      .deckcard__strip button {
-        min-width: 0;
-        padding-inline: var(--ht-space-2);
-      }
-      /* a voice's own housekeeping, in the corner of its card: one width
-         for both, so the corner has a single edge instead of a ragged one */
-      .deckcard__ops {
-        display: grid;
-        gap: var(--ht-space-2);
-      }
-      .deckcard__ops button {
-        min-width: 0;
-        width: 100%;
-        padding-inline: var(--ht-space-3);
       }
       /* a knob kept as a meter: tape's pitch is its rate, and the needle
          sits where the rate put it */
@@ -300,31 +341,6 @@
         margin-left: -1px;
         background: var(--ht-ink);
         opacity: 0.65;
-      }
-      /* a group of controls per row, no labels: the options say what a
-         select is, the tooltip says the rest */
-      .deckcard__row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--ht-space-2) var(--ht-space-5);
-      }
-      .deckcard__cell {
-        display: flex;
-        align-items: center;
-        gap: var(--ht-space-2);
-        flex-wrap: wrap;
-        min-width: 0;
-      }
-      .deckcard__cell input[type="range"] {
-        flex: 1 1 4rem;
-        min-width: 3rem;
-      }
-      /* A beat count is two digits. Left to grow they take the whole row and
-         push what they mean onto the next line. */
-      .deckcard__cell input[type="number"] {
-        flex: 0 0 3.5rem;
-        inline-size: 3.5rem;
       }
       /* A deck running far from ×1 is the one to look at when something
          sounds wrong, so the rate inverts rather than just being printed. */
@@ -450,35 +466,52 @@
       <fieldset id="mixControls" hidden>
         <legend>the mix</legend>
         <div class="mixgrid">
-          <button id="bPlay">▶ play</button>
-          <button
-            id="bSync"
-            title="put every free deck's beat 1 back on the next grid boundary, without a gap"
-          >
-            sync
-          </button>
-          <button
-            id="bCapture"
-            title="record one full cycle of the mix into a new loop stegassette, its picture composed of the playing decks' artwork"
-          >
-            capture ↓
-          </button>
-          <label for="mBpm">bpm</label>
-          <input id="mBpm" type="number" step="0.5" min="20" max="400" value="120" />
-          <label for="mGrid">grid</label>
-          <input id="mGrid" type="number" min="1" max="64" step="1" value="4" />
-          <label for="mRoot">key</label>
-          <div class="deckcard__cell">
-            <select id="mRoot"></select>
-            <select id="mMode"></select>
-            <select id="mMatch">
-              <option value="scale" selected>scale</option>
-              <option value="tonic">tonic</option>
-            </select>
+          <div class="mod">
+            <div class="mod__band">
+              <button id="bPlay">▶ play</button>
+              <button
+                id="bSync"
+                title="put every free deck's beat 1 back on the next grid boundary, without a gap"
+              >
+                sync
+              </button>
+              <button
+                id="bCapture"
+                title="record one full cycle of the mix into a new loop stegassette, its picture composed of the playing decks' artwork"
+              >
+                capture ↓
+              </button>
+            </div>
+            <div class="mod__foot"></div>
           </div>
-          <div class="deckcard__cell">
-            <label for="mMaster">master</label>
-            <input id="mMaster" type="range" min="0" max="1.5" step="0.01" value="0.8" />
+          <div class="mod">
+            <div class="mod__band">
+              <input id="mBpm" type="number" step="0.5" min="20" max="400" value="120" />
+            </div>
+            <div class="mod__foot"><label for="mBpm">bpm</label></div>
+          </div>
+          <div class="mod">
+            <div class="mod__band">
+              <input id="mGrid" type="number" min="1" max="64" step="1" value="4" />
+            </div>
+            <div class="mod__foot"><label for="mGrid">grid</label></div>
+          </div>
+          <div class="mod">
+            <div class="mod__band">
+              <select id="mRoot"></select>
+              <select id="mMode"></select>
+              <select id="mMatch">
+                <option value="scale" selected>scale</option>
+                <option value="tonic">tonic</option>
+              </select>
+            </div>
+            <div class="mod__foot"><label for="mRoot">key</label></div>
+          </div>
+          <div class="mod">
+            <div class="mod__band">
+              <input id="mMaster" type="range" min="0" max="1.5" step="0.01" value="0.8" />
+            </div>
+            <div class="mod__foot"><label for="mMaster">master</label></div>
           </div>
         </div>
         <div class="out" id="mixOut"></div>
@@ -707,7 +740,7 @@
                       live ? "<span>on deck </span>" + live : ""
                     }</div>` +
                     `<div class="deck__controls">` +
-                    `<button data-role="play">play</button>` +
+                    `<button data-role="add">add</button>` +
                     `<button data-role="remove">✕</button>` +
                     `</div></div>`
                   );
@@ -725,7 +758,7 @@
           const i = +row.dataset.i;
           const entry = library[i];
           row
-            .querySelector('[data-role="play"]')
+            .querySelector('[data-role="add"]')
             .addEventListener("click", async () => {
               await engine.add(entry.item);
               renderDecks();
@@ -902,14 +935,34 @@
           `<div class="knobrow"${idle ? ' data-idle="true"' : ""}>` +
           `<div class="knob" ${p(role)}><i></i></div>` +
           `<span>${label}</span></div>`;
-        const group = (inner) => `<span class="deckcard__cell">${inner}</span>`;
-        // How it plays: engine · mode · tempo · beats. It sits in the same
-        // column as the title, under it, because the level strip beside
-        // them is taller than a name and a line of readouts — leaving the
-        // form below the whole band opened a gap the width of the card.
-        const plays =
-          `<div class="deckcard__row deckcard__plays">` +
-          group(
+        const mod = (name, band, foot = "") =>
+          `<div class="mod mod--${name}">` +
+          `<div class="mod__band">${band}</div>` +
+          `<div class="mod__foot">${foot}</div>` +
+          `</div>`;
+        return (
+          `<div class="deckcard" data-di="${di}">` +
+          // The identity band: title, then every readout on one line.
+          `<div class="deckcard__id">` +
+          `<div class="deckcard__title">${deck.loop.title || deck.item.file}</div>` +
+          `<div class="u-faint ht-type-small">${fmtBpm(deck.loop.bpm)} bpm · ${
+            deck.loop.beats
+          } beats · ${keyLabel(deck.loop)} · <span${
+            stretched ? ' data-stretched="true"' : ""
+          }>×${rate.toFixed(3)}</span>${
+            deck.tempoFactor !== 1 ? " " + factorLabel(deck.tempoFactor) : ""
+          }${
+            tape
+              ? ""
+              : ` · <span class="num" ${p("pitchVal")} title="${pitchTitle(
+                  deck
+                )}">${pitchLabel(deck)}</span>`
+          }</div>` +
+          `</div>` +
+          // The rack: play · clock · range · tone · pitch · out · ops.
+          `<div class="modrow">` +
+          mod(
+            "play",
             `<select ${p("pengine")} title="pitch engine">` +
               ["grain", "pitched", "tape"]
                 .map(
@@ -919,21 +972,21 @@
                     }>${v}</option>`
                 )
                 .join("") +
-              `</select>`
-          ) +
-          group(
-            `<select ${p("mode")} title="free loops at its own length · grid retriggers on every boundary">` +
+              `</select>` +
+              `<select ${p("mode")} title="free loops at its own length · grid retriggers on every boundary">` +
               `<option value="free"${deck.mode === "free" ? " selected" : ""}>free</option>` +
               `<option value="grid"${deck.mode === "grid" ? " selected" : ""}>grid</option>` +
               `</select>`
           ) +
-          group(
+          mod(
+            "clock",
             `<button ${p("half")} title="half speed">½</button>` +
               `<button ${p("double")} title="double speed">2×</button>` +
-              `<button ${p("rev")} aria-pressed="${deck.reversed}">reverse</button>` +
-              `<span class="num">${fmtBpm(deck.sourceBpm)}</span>`
+              `<button ${p("rev")} aria-pressed="${deck.reversed}">reverse</button>`,
+            `<span class="num">${fmtBpm(deck.sourceBpm)}</span>`
           ) +
-          group(
+          mod(
+            "range",
             `<select ${p("from")} title="which beat it starts on">` +
               Array.from(
                 { length: deck.loop.beats },
@@ -951,70 +1004,48 @@
                     i + 1 === deck.playBeats ? " selected" : ""
                   }>${i + 1}</option>`
               ).join("") +
-              `</select>` +
-              (deck.fromBeat + deck.playBeats > deck.loop.beats
-                ? `<span class="num">wraps</span>`
-                : "")
+              `</select>`,
+            deck.fromBeat + deck.playBeats > deck.loop.beats
+              ? `<span class="num">wraps</span>`
+              : ""
           ) +
-          `</div>`;
-        return (
-          `<div class="deckcard" data-di="${di}">` +
-          // What it is and how it plays · pan/level/mute · housekeeping.
-          `<div class="deckcard__top">` +
-          `<div class="deckcard__id">` +
-          `<div class="deckcard__title">${deck.loop.title || deck.item.file}</div>` +
-          `<div class="u-faint ht-type-small">${fmtBpm(deck.loop.bpm)} bpm · ${
-            deck.loop.beats
-          } beats · ${keyLabel(deck.loop)} · <span${
-            stretched ? ' data-stretched="true"' : ""
-          }>×${rate.toFixed(3)}</span>${
-            deck.tempoFactor !== 1 ? " " + factorLabel(deck.tempoFactor) : ""
-          }${
-            tape
-              ? ""
-              : ` · <span class="num" ${p("pitchVal")} title="${pitchTitle(
-                  deck
-                )}">${pitchLabel(deck)}</span>`
-          }</div>` +
-          plays +
-          `</div>` +
-          // The console strip: pan and level are the same shape as a knob
-          // row — control, then its word — so the two labels sit on one
-          // line and mute closes the row against them.
-          `<div class="deckcard__strip">` +
-          knob("kPan", "pan") +
-          `<div class="knobrow">` +
-          `<input type="range" class="vfader" ${p(
-            "gain"
-          )} min="0" max="1.5" step="0.01" value="${deck.gain}" title="level" />` +
-          `<span>level</span>` +
-          `</div>` +
-          `<button ${p("mute")} aria-pressed="${deck.muted}">mute</button>` +
-          `</div>` +
-          `<div class="deckcard__ops">` +
-          `<button ${p(
-            "dupe"
-          )} title="a second voice of this loop, same settings">dupe</button>` +
-          `<button ${p("del")} title="take it off the deck">del</button>` +
-          `</div>` +
-          `</div>` +
-          // What shapes it: tone first, then pitch beside the controls
-          // that act on it. The pitch knob is a meter under tape, so the
-          // knob band is the same band in every engine.
-          `<div class="deckcard__row">` +
-          `<div class="knobs">` +
-          knob("kFilter", "filter") +
-          knob("kRes", "res") +
-          knob("kDrive", "drive") +
-          knob("kPitch", "pitch", tape) +
-          `</div>` +
-          (tape
-            ? ""
-            : `<button ${p("octDown")} title="an octave down">−12</button>` +
-              `<button ${p("octUp")} title="an octave up">+12</button>` +
-              `<button ${p("key")} aria-pressed="${deck.matchKey}">${
-                deck.matchKey ? "key ✓" : "key ✗"
-              }</button>`) +
+          mod(
+            "tone",
+            knob("kFilter", "filter") + knob("kRes", "res") + knob("kDrive", "drive")
+          ) +
+          // The pitch knob is a meter under tape, and tape has no octave
+          // or key to offer; the module holds its place either way.
+          mod(
+            "pitch",
+            knob("kPitch", "pitch", tape) +
+              (tape
+                ? ""
+                : `<div class="pitchops">` +
+                  `<div><button ${p("octDown")} title="an octave down">−12</button>` +
+                  `<button ${p("octUp")} title="an octave up">+12</button></div>` +
+                  `<button ${p("key")} aria-pressed="${deck.matchKey}">${
+                    deck.matchKey ? "key ✓" : "key ✗"
+                  }</button>` +
+                  `</div>`)
+          ) +
+          mod(
+            "out",
+            knob("kPan", "pan") +
+              `<div class="knobrow">` +
+              `<input type="range" class="vfader" ${p(
+                "gain"
+              )} min="0" max="1.5" step="0.01" value="${deck.gain}" title="level" />` +
+              `<span>level</span>` +
+              `</div>` +
+              `<button ${p("mute")} aria-pressed="${deck.muted}">mute</button>`
+          ) +
+          mod(
+            "ops",
+            `<button ${p(
+              "dupe"
+            )} title="a second voice of this loop, same settings">dupe</button>` +
+              `<button ${p("del")} title="take it off the deck">del</button>`
+          ) +
           `</div>` +
           `</div>`
         );

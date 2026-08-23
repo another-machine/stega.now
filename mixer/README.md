@@ -49,21 +49,29 @@ picture again and the deck folds to thumbnails. A muted voice's picture
 dims. One card is ever open, which is what lets the deck hold five voices
 without taking the screen.
 
-The card is three groups with one space between them, and no group moves
-when a setting changes — whatever comes and goes sits at the tail of its
-group. First what the voice is and how it plays, in one column: title,
-every readout on one line — its own tempo and key, the rate it runs at,
-the total pitch shift — and the form under them, at the foot of the
-column. Beside that, where it sits and how loud: **pan**, the vertical
-level fader, **mute** — a console strip, apart from the knobs that shape
-tone. In the corner, the voice's own housekeeping: **✕** ejects it,
-**dupe** adds a second voice of the same loop with all of its settings.
-Then the knobs. Nothing is labelled; the options say what a select is,
-and the tooltip says the rest.
+The card is a rack. Above it, the identity band: title, then every
+readout on one line — the voice's own tempo and key, the rate it runs
+at, the total pitch shift. Under that, seven modules on one lattice,
+hairline-edged: **play** (engine and mode), **clock** (½ / 2× /
+reverse, the source tempo at its foot), **range** (from and count),
+**tone** (filter, res, drive), **pitch** (the knob, with −12 / +12 and
+**key** beside it), **out** (**pan**, the level fader, **mute**), and
+the housekeeping — **dupe** adds a second voice of the same loop with
+all of its settings, **del** takes one off.
+
+Every module is two bands: controls on top, words and readouts at the
+foot. The foot's height is reserved even when it is empty, so nothing
+moves when a setting changes — `wraps` appearing, or tape swapping the
+octave buttons out, changes what a module says and never where anything
+sits. The lattice re-spans with the screen: narrow stacks the rack,
+wide puts the whole voice on one row. The transport above speaks the
+same grammar — a row of cells, each value over its word. Nothing else
+is labelled; the options say what a select is, and the tooltip says the
+rest.
 
 The **crate** below works the same way: every loaded stegassette as its
 artwork, in a grid. Tap a picture and the loops it carries open as rows,
-each one a **play** from the deck; a picture with a loop on the deck
+each one an **add** to the deck; a picture with a loop on the deck
 keeps an ink edge.
 
 The rate reads `×1.000` beside the key. It inverts when a deck runs more
