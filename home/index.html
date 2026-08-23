@@ -194,6 +194,17 @@
       .rev.big canvas {
         height: 74vh;
       }
+      /* The film draws at its own cell size and is scaled up by the box. A
+         frame sheet is lofi on purpose, so it holds its pixels rather than
+         being smoothed back into a blur. */
+      #stage canvas.film {
+        display: block;
+        margin-block: var(--ht-space-3);
+        width: min(100%, 60ch);
+        height: auto;
+        image-rendering: pixelated;
+        background: var(--ht-ink, #000);
+      }
       /* the title links home; the hover polarity is the affordance, so it
          does not need a rule under it too */
       h1 a {
@@ -275,6 +286,7 @@
       let editing = null; // group id whose order panel is open
       let appFrame = null;
       let stageReveal = null; // timed reveal on the stage, if any
+      let stageFilm = null; // frame-sheet film on the stage, if any
       let audioCtx = null,
         audioSrc = null,
         audioTimer = null;
@@ -569,6 +581,8 @@
         stopAudio();
         if (stageReveal && stageReveal.timer) clearInterval(stageReveal.timer);
         stageReveal = null;
+        if (stageFilm) stageFilm.free();
+        stageFilm = null;
         appFrame = null;
         for (const u of blobUrls.splice(0)) URL.revokeObjectURL(u);
         $("stage").innerHTML = "";
@@ -577,6 +591,99 @@
       function fmtTime(s) {
         s = Math.max(0, Math.round(s));
         return ((s / 60) | 0) + ":" + String(s % 60).padStart(2, "0");
+      }
+
+      // A frame sheet is every frame of a clip tiled into one entry, plus a
+      // grid that says how to walk it. The pairing is by entry name — "frames"
+      // and "frames.json" — which is the convention /releases already plays,
+      // so one encode plays in both places rather than each inventing its own.
+      function sheetOf(entries) {
+        const sheet = entries.find(
+          (e) => e.name === "frames" && /^image\//.test(e.mimetype),
+        );
+        const grid = entries.find((e) => e.name === "frames.json");
+        if (!sheet || !grid) return null;
+        try {
+          const g = JSON.parse(new TextDecoder().decode(grid.data));
+          if (!(g.cols > 0 && g.count > 0 && g.fps > 0)) return null;
+          if (!(g.cellWidth > 0 && g.cellHeight > 0)) return null;
+          return { entry: sheet, grid: g };
+        } catch (_) {
+          return null; // a grid we cannot read is no grid; play the audio alone
+        }
+      }
+
+      // How much of a frame's turn goes to dissolving into the next one, so a
+      // 6fps sheet reads as motion rather than a slide show.
+      const FRAME_FADE = 0.35;
+      const smoothstep = (x) => x * x * (3 - 2 * x);
+
+      // The canvas that plays a sheet against an audio playhead. The sheet
+      // carries its own frame rate, so the film runs on that rather than being
+      // stretched to whatever length the audio turned out to be: a sheet that
+      // runs short holds its last frame, one that runs long is cut off.
+      function buildFilm(found) {
+        const g = found.grid;
+        const cnv = Object.assign(document.createElement("canvas"), {
+          width: g.cellWidth,
+          height: g.cellHeight,
+        });
+        cnv.className = "film";
+        const ctx = cnv.getContext("2d");
+        let bitmap = null;
+        let last = 0;
+        let bitmapWanted = true;
+        createImageBitmap(
+          new Blob([found.entry.data], { type: found.entry.mimetype }),
+        )
+          .then((b) => {
+            if (!cnv.isConnected && !bitmapWanted) return b.close();
+            bitmap = b;
+            paint(last); // the still is correct before anything plays
+          })
+          .catch(() => {});
+
+        const cell = (idx) =>
+          ctx.drawImage(
+            bitmap,
+            (idx % g.cols) * g.cellWidth,
+            Math.floor(idx / g.cols) * g.cellHeight,
+            g.cellWidth,
+            g.cellHeight,
+            0,
+            0,
+            g.cellWidth,
+            g.cellHeight,
+          );
+
+        function paint(t) {
+          last = t;
+          if (!bitmap) return;
+          const fpos = t * g.fps;
+          const idx = Math.min(g.count - 1, Math.max(0, Math.floor(fpos)));
+          const into = fpos - idx;
+          // both cells cover the canvas, so the outgoing frame needs no clear
+          cell(idx);
+          const mix = FRAME_FADE
+            ? smoothstep(
+                Math.min(1, Math.max(0, (into - 1 + FRAME_FADE) / FRAME_FADE)),
+              )
+            : 0;
+          if (mix > 0 && idx + 1 < g.count) {
+            ctx.globalAlpha = mix;
+            cell(idx + 1);
+            ctx.globalAlpha = 1;
+          }
+        }
+        return {
+          el: cnv,
+          paint,
+          free() {
+            bitmapWanted = false;
+            if (bitmap) bitmap.close();
+            bitmap = null;
+          },
+        };
       }
 
       function buildPcmPlayer(e) {
@@ -595,10 +702,17 @@
         pane.className = "pane";
         const btn = document.createElement("button");
         btn.textContent = "play";
-        const prog = document.createElement("progress");
-        prog.className = "u-inline";
-        prog.max = 1;
-        prog.value = 0;
+        // A range, not a progress: an AudioBufferSourceNode cannot be resumed,
+        // so seeking means starting a fresh node at an offset. The transport
+        // therefore tracks a base offset rather than one start timestamp.
+        const seek = document.createElement("input");
+        seek.type = "range";
+        seek.className = "u-inline";
+        seek.min = 0;
+        seek.max = 1000;
+        seek.step = 1;
+        seek.value = 0;
+        seek.setAttribute("aria-label", "seek");
         const tm = document.createElement("span");
         tm.textContent = " 0:00 / " + fmtTime(dur);
         const loopCb = document.createElement("input");
@@ -616,14 +730,16 @@
             "ch) ",
           btn,
           " ",
-          prog,
+          seek,
           tm,
           " ",
           loopLab,
         );
-        loopCb.addEventListener("change", () => {
-          if (audioSrc) audioSrc.loop = loopCb.checked;
-        });
+
+        // the film, if this stegassette carries one for this audio
+        const found = current ? sheetOf(current.entries) : null;
+        const film = found ? buildFilm(found) : null;
+        if (film) pane.appendChild(film.el);
 
         // the image develops as its own audio is read back out of it
         let rev = null;
@@ -632,51 +748,131 @@
           pane.appendChild(rev.el);
         }
 
-        let startedAt = 0,
-          playing = false;
-        btn.addEventListener("click", () => {
-          if (playing) {
-            stopAudio();
-            btn.textContent = "play";
-            playing = false;
-            return;
+        let base = 0, // playhead offset the current node started from
+          startedAt = 0,
+          playing = false,
+          dragging = false,
+          raf = 0,
+          lastT = 0,
+          buf = null;
+
+        const position = () => {
+          if (!playing) return base;
+          const raw = base + (audioCtx.currentTime - startedAt);
+          return audioSrc && audioSrc.loop
+            ? raw % dur
+            : Math.min(dur, Math.max(0, raw));
+        };
+
+        function paintFilm() {
+          if (!film) return;
+          film.paint(position());
+          raf = requestAnimationFrame(paintFilm);
+        }
+        function stopFilm() {
+          if (raf) cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        // clearStage owns the teardown, and the loop outlives the canvas
+        // unless it is cancelled with the bitmap it draws from
+        if (film)
+          stageFilm = {
+            free() {
+              stopFilm();
+              film.free();
+            },
+          };
+
+        function showTime(t) {
+          tm.textContent = " " + fmtTime(t) + " / " + fmtTime(dur);
+        }
+        // Seeking back means the reveal has already drawn past this point, so
+        // it has to develop again from nothing; forward it can simply catch up.
+        function place(t) {
+          if (rev) {
+            if (t < lastT) rev.reset();
+            rev.seek(t / dur);
           }
+          if (film) film.paint(t);
+          lastT = t;
+        }
+
+        function playFrom(t) {
           audioCtx =
             audioCtx ||
             new (window.AudioContext || window.webkitAudioContext)();
-          const buf = audioCtx.createBuffer(fmt.channels, N, fmt.rate);
-          for (let c = 0; c < fmt.channels; c++)
-            buf.getChannelData(c).set(planar.subarray(c * N, (c + 1) * N));
+          if (!buf) {
+            buf = audioCtx.createBuffer(fmt.channels, N, fmt.rate);
+            for (let c = 0; c < fmt.channels; c++)
+              buf.getChannelData(c).set(planar.subarray(c * N, (c + 1) * N));
+          }
           stopAudio();
-          audioSrc = audioCtx.createBufferSource();
-          audioSrc.buffer = buf;
-          audioSrc.loop = loopCb.checked;
-          audioSrc.connect(audioCtx.destination);
-          audioSrc.onended = () => {
-            btn.textContent = "play";
+          base = Math.max(0, Math.min(dur, t));
+          const node = audioCtx.createBufferSource();
+          node.buffer = buf;
+          node.loop = loopCb.checked;
+          node.connect(audioCtx.destination);
+          node.onended = () => {
+            // stop() fires this too, so a seek would tear down the transport
+            // the replacement node now owns. Only the live node may end it.
+            if (audioSrc !== node) return;
             playing = false;
-            prog.value = 0;
+            btn.textContent = "play";
+            stopFilm();
             clearInterval(audioTimer);
+            base = 0;
+            seek.value = 0;
+            showTime(0);
           };
+          audioSrc = node;
           startedAt = audioCtx.currentTime;
-          audioSrc.start();
+          node.start(0, base);
           playing = true;
           btn.textContent = "stop";
-          if (rev) rev.reset();
-          let lastT = 0;
+          place(base);
+          stopFilm();
+          if (film) raf = requestAnimationFrame(paintFilm);
+          clearInterval(audioTimer);
           audioTimer = setInterval(() => {
-            const raw = audioCtx.currentTime - startedAt;
-            const t =
-              audioSrc && audioSrc.loop ? raw % dur : Math.min(dur, raw);
-            prog.value = t / dur;
-            tm.textContent = " " + fmtTime(t) + " / " + fmtTime(dur);
-            if (rev) {
-              if (t < lastT) rev.reset(); // looped — develop it again
-              rev.seek(t / dur);
-            }
-            lastT = t;
+            if (dragging) return; // the thumb is the user's while they hold it
+            const t = position();
+            seek.value = Math.round((t / dur) * 1000);
+            showTime(t);
+            place(t);
           }, 100);
+        }
+
+        loopCb.addEventListener("change", () => {
+          if (audioSrc) audioSrc.loop = loopCb.checked;
         });
+        btn.addEventListener("click", () => {
+          if (playing) {
+            base = position();
+            stopAudio();
+            stopFilm();
+            playing = false;
+            btn.textContent = "play";
+            return;
+          }
+          playFrom(base >= dur - 0.02 ? 0 : base);
+        });
+
+        seek.addEventListener("pointerdown", () => (dragging = true));
+        seek.addEventListener("input", () => {
+          const t = (seek.value / 1000) * dur;
+          showTime(t);
+          if (!playing) place(t); // scrub the film with the transport stopped
+        });
+        seek.addEventListener("change", () => {
+          dragging = false;
+          const t = (seek.value / 1000) * dur;
+          if (playing) playFrom(t);
+          else {
+            base = t;
+            place(t);
+          }
+        });
+
         return pane;
       }
 
