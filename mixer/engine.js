@@ -1,5 +1,5 @@
 /* ============================================================
-   The mixer's engine: a transport, decks, and two channels.
+   The mixer's engine: a transport and one deck.
 
    Loops arrive as mix stegassettes — read by pairLoops from
    ../loop/format.js, one audio entry and the loop.json directly
@@ -24,14 +24,6 @@ import { matchSemitones, normalizeLoop, pairLoops } from "../loop/format.js";
 // otherwise it would sit 46 ms ahead of every pitched deck and
 // smear the mix. Same latency everywhere keeps the decks locked.
 const VOCODER_FRAMES = 2048;
-
-// Below this, auto picks tape. The vocoder's loss is a step at unity,
-// not a slope: a 0.2 st correction pays the same ~9.5 dB on percussive
-// material and the same transient smear as a full-tone shift. Tape's
-// cost is exactly the pitch error it leaves, which at half a semitone
-// is a slight mistuning and at zero is nothing. Syncing near-tempo
-// loops is the common case, and it should cost nothing.
-const AUTO_TAPE_ST = 0.5;
 
 // ---- images ------------------------------------------------
 // A Blob in, an Img for the codec. The payload is the pixel values,
@@ -242,7 +234,10 @@ class Deck {
     // What the user asked for ("auto" by default), and what is actually
     // running. Auto decides at every (re)launch, so a mid-play tempo
     // change keeps the current chain until the next restart.
-    this.engineChoice = "auto";
+    // Grain everywhere by default: it passes transients whole, so it is
+    // the one engine that never sounds wrong on material it was not
+    // picked for.
+    this.engineChoice = "grain";
     this.pitchMode = this.decideEngine();
 
     const ctx = engine.ctx;
@@ -354,19 +349,9 @@ class Deck {
     return Math.abs(this.tapeSemitones - (match + this.pitchOffset));
   }
 
-  /**
-   * The engine auto runs: tape when the correction it skips is under
-   * AUTO_TAPE_ST — nothing beats no processing. Past that, the material
-   * decides: percussive loops take grain, whose grains pass transients
-   * whole, and tonal loops take the vocoder, which holds a chord
-   * together. An explicit choice is just itself.
-   */
+  /** The engine is whatever the deck was told to use. */
   decideEngine() {
-    if (this.engineChoice !== "auto") return this.engineChoice;
-    if (this.tapeErrorSemitones <= AUTO_TAPE_ST) return "tape";
-    return String(this.loop.mode).toLowerCase() === "none"
-      ? "grain"
-      : "pitched";
+    return this.engineChoice;
   }
 
   /**
@@ -449,20 +434,6 @@ class Deck {
   /** How fast the source runs to sit at the mix tempo. */
   get rate() {
     return this.engine.bpm / this.sourceBpm;
-  }
-
-  /** The octave of this deck's own tempo that runs closest to ×1. */
-  bestTempoFactor() {
-    let best = 1;
-    let bestErr = Infinity;
-    for (const f of [0.25, 0.5, 1, 2, 4]) {
-      const err = Math.abs(Math.log2(this.engine.bpm / (this.loop.bpm * f)));
-      if (err < bestErr) {
-        bestErr = err;
-        best = f;
-      }
-    }
-    return best;
   }
 
   /**
@@ -1003,9 +974,9 @@ class Deck {
  * construction.
  */
 class Engine {
-  /** Every deck on every channel, in channel order. */
+  /** Every voice on the deck, in the order they were added. */
   get decks() {
-    return ["a", "b"].flatMap((id) => this.channels[id].decks);
+    return this.channel.decks;
   }
 
   constructor({ workletURL, sampleRate }) {
@@ -1031,64 +1002,39 @@ class Engine {
     this.meter = 4;
     this.playing = false;
     this.transport = new Transport(this.ctx, this.bpm);
-    this.channels = {};
-    for (const id of ["a", "b"]) {
-      const gain = this.ctx.createGain();
-      const filter = this.ctx.createBiquadFilter();
-      gain.connect(filter);
-      filter.connect(this.master);
-      this.channels[id] = {
-        id,
-        gain,
-        filter,
-        decks: [],
-        filterAt: 0,
-        resonance: 1,
-      };
-      this.setFilter(id, 0);
-    }
-    this.crossfade = 0.5;
-    this.setCrossfade(0.5);
+    // One deck, one tone control, one gain into the master. A second
+    // channel and a crossfader between them is a DJ's answer to playing
+    // two records at once; a loop mixer already sums everything on the
+    // grid, so the fader had nothing to transition between.
+    const gain = this.ctx.createGain();
+    const filter = this.ctx.createBiquadFilter();
+    gain.connect(filter);
+    filter.connect(this.master);
+    this.channel = { gain, filter, decks: [], filterAt: 0, resonance: 1 };
+    this.setFilter(0);
   }
 
   /**
-   * Stack a loop onto a channel. The same loop can sit on both channels, or
-   * twice on one: each deck is its own source with its own tempo, pitch and
-   * beat range, so two of them are two voices rather than one played twice.
+   * Stack a loop onto the deck. The same loop can sit on it twice: each
+   * voice is its own source with its own tempo, pitch and beat range, so
+   * two of them are two voices rather than one played twice.
    */
-  async add(channelId, item) {
-    const ch = this.channels[channelId];
-    if (!ch || !item) return null;
-    const deck = new Deck(this, item, ch.gain);
-    deck.channelId = channelId;
-    ch.decks.push(deck);
+  async add(item) {
+    if (!item) return null;
+    const deck = new Deck(this, item, this.channel.gain);
+    this.channel.decks.push(deck);
     if (this.playing) await this.startDeck(deck);
     return deck;
   }
 
   remove(deck) {
-    const ch = this.channels[deck.channelId];
-    if (!ch) return;
     deck.dispose();
-    ch.decks = ch.decks.filter((d) => d !== deck);
+    this.channel.decks = this.channel.decks.filter((d) => d !== deck);
   }
 
-  clearChannel(channelId) {
-    const ch = this.channels[channelId];
-    if (!ch) return;
-    for (const d of ch.decks) d.dispose();
-    ch.decks = [];
-  }
-
-  /**
-   * Equal power, so the pair sums to a constant through the sweep. A linear
-   * fader dips ~3 dB in the middle, which reads as the mix losing energy
-   * exactly where both loops should be sitting together.
-   */
-  setCrossfade(x) {
-    this.crossfade = Math.max(0, Math.min(1, x));
-    this.channels.a.gain.gain.value = Math.cos((this.crossfade * Math.PI) / 2);
-    this.channels.b.gain.gain.value = Math.sin((this.crossfade * Math.PI) / 2);
+  clear() {
+    for (const d of this.channel.decks) d.dispose();
+    this.channel.decks = [];
   }
 
   /**
@@ -1188,7 +1134,7 @@ class Engine {
   }
 
   /**
-   * One knob per channel, bypassed at the centre and sweeping either way:
+   * The deck's tone, bypassed at the centre and sweeping either way:
    * low-pass closing down to the left, high-pass opening up to the right.
    *
    * Both directions are the same biquad with its type switched, so there is
@@ -1199,9 +1145,8 @@ class Engine {
    * Frequency moves exponentially because pitch does: a linear sweep spends
    * most of its travel in the top octave, where nothing much is happening.
    */
-  setFilter(channelId, x) {
-    const ch = this.channels[channelId];
-    if (!ch) return 0;
+  setFilter(x) {
+    const ch = this.channel;
     const v = Math.max(-1, Math.min(1, x));
     ch.filterAt = v;
     if (v < 0) {
@@ -1220,48 +1165,22 @@ class Engine {
     return v;
   }
 
-  setResonance(channelId, q) {
-    const ch = this.channels[channelId];
-    if (!ch) return 1;
+  setResonance(q) {
+    const ch = this.channel;
     ch.resonance = Math.max(0.0001, Math.min(18, q));
-    this.setFilter(channelId, ch.filterAt);
+    this.setFilter(ch.filterAt);
     return ch.resonance;
   }
 
   /** What the filter is doing, for a readout. */
-  filterLabel(channelId) {
-    const ch = this.channels[channelId];
-    if (!ch || ch.filterAt === 0) return "off";
+  filterLabel() {
+    const ch = this.channel;
+    if (ch.filterAt === 0) return "off";
     const hz = ch.filter.frequency.value;
     return (
       (ch.filterAt < 0 ? "low-pass " : "high-pass ") +
       (hz >= 1000 ? (hz / 1000).toFixed(1) + " kHz" : Math.round(hz) + " Hz")
     );
-  }
-
-  /**
-   * Conform the mix to one deck: its tempo becomes the mix tempo and its key
-   * the mix key, so it lands at ×1.000 and no transposition. Every other
-   * deck then takes the octave of its own tempo that sits closest to ×1 and
-   * turns key matching on.
-   *
-   * Approximate on purpose. A loop at 93 bpm against one at 120 has no
-   * octave that makes it ×1, and the nearest is still the reading that
-   * stretches it least.
-   */
-  syncAllTo(deck) {
-    if (!deck) return;
-    this.setKey({ root: deck.loop.root, mode: deck.loop.mode });
-    this.setBpm(Math.round(deck.sourceBpm * 100) / 100);
-    for (const d of this.decks) {
-      if (d !== deck) d.tempoFactor = d.bestTempoFactor();
-      d.matchKey = true;
-      d.pitchOffset = 0;
-    }
-    // Rates changed, so everything has to come back on the grid together.
-    for (const d of this.decks)
-      if (d.source || d.shots.length) this.restartDeck(d);
-    return this.bpm;
   }
 
   setGrid(beats) {
@@ -1316,7 +1235,7 @@ class Engine {
   dispose() {
     clearInterval(this.pumpTimer);
     for (const d of this.decks) d.dispose();
-    for (const id of ["a", "b"]) this.channels[id].decks = [];
+    this.channel.decks = [];
     this.ctx.close();
   }
 }

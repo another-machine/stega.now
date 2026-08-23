@@ -7,13 +7,17 @@ the format lives in [`../loop/format.js`](../loop/format.js), and the
 loops in one picture — expands into one crate group with shared artwork,
 and each of its loops loads like any other.
 
-Two channels and a crossfader, each with a **stack** of loops. Drop loop
-stegassettes: the first two fill A and B, and the rest wait in the
-crate, one click from either. The same loop can sit on both channels, or
-twice on one. Every deck is its own source, with its own tempo, pitch and
-beat range — so two of them are two voices, not one played twice. The
-first loop loaded sets the mix's tempo and key; for a pack, that is the
-first loop its author put in it.
+One deck, holding a **stack** of loops. Drop loop stegassettes: the first
+one plays, and the rest wait in the crate, one click away. The same loop
+can sit on the deck twice. Every voice is its own source, with its own
+tempo, pitch and beat range — so two of them are two voices, not one
+played twice. The first loop loaded sets the mix's tempo and key; for a
+pack, that is the first loop its author put in it.
+
+There is no crossfader, because there are not two things to fade between.
+A DJ's fader answers the problem of playing two records at once; this
+mixer sums every voice on one grid, so the fade had nothing to cross.
+Level and **mute** per voice do the work it used to.
 
 **There is nothing to beat-match.** The transport is one clock. Every deck
 runs at a rate locked to it, and a deck launched into a running mix waits
@@ -32,38 +36,35 @@ deck, divided into the mix beats its cycle spans. It counts in the
 **mix's** beats, not the deck's own, so every row steps together and a
 shared left edge means what it looks like.
 
-Per channel:
+The deck's own tone, at its head: **filter** is one knob, bypassed at the
+centre — a low-pass closes down to the left, and a high-pass opens up to
+the right. Both directions are the same biquad with its type switched,
+and the frequency moves exponentially because pitch does. **res** adds
+resonance, only where the filter does something.
 
-- **filter** is one knob, bypassed at the centre: a low-pass closes down to
-  the left, and a high-pass opens up to the right. Both directions are the
-  same biquad with its type switched, and the frequency moves
-  exponentially because pitch does. **res** adds resonance, only where the
-  filter does something.
-- **crossfader** is equal power, so the pair sums to a constant through
-  the sweep. **cut** throws it to the far side in one press.
+The deck's head is its voices as their pictures, in a row, with the tone
+knobs at the end of it. The pictures are the label, so the deck carries
+no word of its own. Tap one and its card opens, whole. Tap the open
+picture again and the deck folds to thumbnails. A muted voice's picture
+dims. One card is ever open, which is what lets the deck hold five voices
+without taking the screen.
 
-A channel shows its decks as their pictures, in a row. Tap one and its
-card opens, whole. Tap the open picture again and the channel folds to
-thumbnails. A muted deck's picture dims. One card per channel is ever
-open, which is what lets a channel hold five decks without taking the
-screen.
-
-The card is four groups with one space between them, and no group moves
+The card is three groups with one space between them, and no group moves
 when a setting changes — whatever comes and goes sits at the tail of its
-group. First what the deck is: title, then every readout on one line —
-its own tempo and key, the rate it runs at, the total pitch shift.
-Beside that, where it sits and how loud: **pan**, the vertical level
-fader, **mute** — a console strip, apart from the knobs that shape tone.
-In the corner under the channel's **clear**, the deck's own
-housekeeping: **✕** ejects it, **→ A / → B** copies it to the other
-side with all of its settings. Then how it plays, then the knobs, then
-**sync all to this**. Nothing is labelled; the options say what a select
-is, and the tooltip says the rest.
+group. First what the voice is and how it plays, in one column: title,
+every readout on one line — its own tempo and key, the rate it runs at,
+the total pitch shift — and the form under them, at the foot of the
+column. Beside that, where it sits and how loud: **pan**, the vertical
+level fader, **mute** — a console strip, apart from the knobs that shape
+tone. In the corner, the voice's own housekeeping: **✕** ejects it,
+**dupe** adds a second voice of the same loop with all of its settings.
+Then the knobs. Nothing is labelled; the options say what a select is,
+and the tooltip says the rest.
 
 The **crate** below works the same way: every loaded stegassette as its
 artwork, in a grid. Tap a picture and the loops it carries open as rows,
-each one a click from either deck; a picture with a loop on a deck keeps
-an ink edge.
+each one a **play** from the deck; a picture with a loop on the deck
+keeps an ink edge.
 
 The rate reads `×1.000` beside the key. It inverts when a deck runs more
 than half an octave from unity — the deck to look at first when something
@@ -77,7 +78,7 @@ boundaries and are left alone.
 
 On the card:
 
-- **engine** — **auto**, **pitched** or **tape**, see below.
+- **engine** — **grain**, **pitched** or **tape**, see below.
 - **mode** — **free** loops at the deck's own length, and may be
   polyrhythmic against the grid. **grid** retriggers on every grid
   boundary and sounds `min(grid, its own span)`, scheduled as one-shots,
@@ -100,16 +101,13 @@ On the card:
   buffer, and a range that does not wrap costs no copy.
 - **pitch**, **filter**, **res** and **drive**, one row of knobs — drag
   up or down to turn, double-click to reset, and the tooltip says the
-  value. Faders are only for level and crossfade; everything that shapes
-  tone turns. The deck filter is the channel filter's shape, bypassed at
-  centre, so a deck can be carved inside a channel that is itself
-  sweeping. Drive is a tanh soft clip after the fader, oversampled, with
+  value. Faders are only for level; everything that shapes tone turns.
+  A voice's filter is the deck filter's shape, bypassed at centre, so one
+  voice can be carved inside a deck that is itself sweeping. Drive is a tanh soft clip after the fader, oversampled, with
   its peak held at 1 so it thickens rather than just louder; at zero it
   is not in the signal at all. On a tape deck the pitch knob stays in
   its place as a meter, dimmed, its needle at the pitch the rate
   imposes — the knob row is the same row in every engine.
-- **sync all to this**, which makes the deck the reference the whole mix
-  conforms to.
 
 ## Capture
 
@@ -148,19 +146,16 @@ tones pick up a grain-rate texture instead. It is the Beats to the
 vocoder's Complex, in Ableton's terms. At a factor of exactly 1 it
 reassembles the input bit-for-bit.
 
-**Auto is the default, and it picks per deck at every launch.** It asks
-what tape would cost — the gap between the pitch the rate imposes and
-the pitch the mix wants — and below half a semitone it takes tape,
-because a slight mistuning costs less than any processing. Past that the
-material decides: `mode: "none"` takes grain, whose grains pass
-transients whole, and everything tonal takes the vocoder, which holds a
-chord together. Syncing near-tempo loops is the common case, and under
-auto it costs nothing.
+**Grain is the default, on every voice.** Its grains pass transients
+whole, which makes it the one engine that never sounds plainly wrong on
+material it was not picked for. An engine that chose for you used to sit
+here; it was right often enough to be hard to argue with and wrong often
+enough to be hard to trust, and a default you can hear beats a rule you
+have to remember.
 
-The decision is re-made whenever a deck launches or relaunches, so a
-mid-play tempo change keeps the current chain until the next restart.
-Forcing **pitched** or **tape** overrides it per deck; a playing deck
-restarts on the next bar, because the engines run different node chains.
+**pitched** and **tape** are the two ways to disagree with it, per voice.
+A playing voice restarts on the next bar when it changes, because the
+engines run different node chains.
 
 Both engines run at the same fixed latency. The vocoder's overlap-add
 costs 2048 samples; a tape deck carries the same 2048 as plain delay,
