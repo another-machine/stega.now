@@ -558,7 +558,7 @@
         slug,
       } from "../loop/format.js";
       import { imgToPngBlob, normalizeTo } from "../loop/encode.js";
-      import { read, Engine } from "./engine.js";
+      import { imgFromBlob, read, Engine } from "./engine.js";
 
       const $ = (id) => document.getElementById(id);
       const WORKLET = "../lib/phase-vocoder-processor.js";
@@ -1391,23 +1391,33 @@
         return Math.min(64, l);
       }
 
+      /* A deck's file is an encoded picture — payload noise over its
+         cover. The capture encodes a new payload onto the collage, so
+         tiling the files as they are would stack noise on noise. Each
+         file's cover is reconstructed instead, the way the player's
+         base layer does it. Adjacent-keymap files come back at half
+         size; the tile drawing scales, so that is a fine input. */
+      async function restoredCover(blob) {
+        const img = await imgFromBlob(blob);
+        const { opts } = Stegassette.decodeContainer(img, img);
+        const rec = Stegassette.reconstructCover(img, opts);
+        const cnv = Object.assign(document.createElement("canvas"), {
+          width: rec.width,
+          height: rec.height,
+        });
+        cnv
+          .getContext("2d")
+          .putImageData(new ImageData(rec.data, rec.width, rec.height), 0, 0);
+        return cnv;
+      }
+
       async function collageOf(decks) {
-        const urls = [
-          ...new Set(
-            decks
-              .map((d) => (library.find((l) => l.item === d.item) || {}).url)
-              .filter(Boolean)
-          ),
+        const blobs = [
+          ...new Set(decks.map((d) => d.item && d.item.blob).filter(Boolean)),
         ];
         const imgs = await Promise.all(
-          urls.map(
-            (u) =>
-              new Promise((res, rej) => {
-                const im = new Image();
-                im.onload = () => res(im);
-                im.onerror = rej;
-                im.src = u;
-              })
+          blobs.map((b) =>
+            restoredCover(b).catch(() => createImageBitmap(b))
           )
         );
         const n = Math.max(1, imgs.length);
