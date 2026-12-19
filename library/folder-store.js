@@ -75,7 +75,13 @@ export function createStore(onChange) {
 
   function newest(a, b) {
     if (!a || !b) return a || b;
-    const t = (s) => Math.max(0, ...Object.values(s.places).map((p) => S.time(p.at) || 0), S.time(s.settings.reader?.at) || 0);
+    const t = (s) =>
+      Math.max(
+        0,
+        ...Object.values(s.places).map((p) => S.time(p.at) || 0),
+        ...Object.values(s.crates || {}).map((c) => S.time(c.at) || 0),
+        S.time(s.settings.reader?.at) || 0,
+      );
     return t(b) > t(a) ? b : a;
   }
   const sameState = (a, b) => !!b && S.serialize(a) === S.serialize(b);

@@ -18,9 +18,17 @@
               album:<album id> { at, track, ms }
               file:<path>      { at, ms }
      settings reader           { at, font, size, leading, rate }
+     crates   <crate id>       { at, name, items: [key, …] }
+              <crate id>       { at, deleted: true }
 
    `size` is in CSS pixels, the app's points. A voice and a
    theme stay on their device.
+
+   A crate is a list someone made of things in the library, in
+   their order; its items are keys of the same form as places.
+   It merges whole, by its id, like a place. A deleted crate
+   stays as `deleted`, so an older copy elsewhere does not bring
+   it back. A file with no crates writes no `crates` key.
    ========================================================== */
 
 export const FORMAT = "stega-state/1";
@@ -66,6 +74,18 @@ function reader(v) {
   return { at: v.at, font: v.font, size: v.size, leading: v.leading, rate: v.rate };
 }
 
+// A crate needs a name and string items, unless it is a deletion.
+function crate(v) {
+  if (!isObject(v) || typeof v.at !== "string") return null;
+  if (v.deleted !== undefined && v.deleted !== null && typeof v.deleted !== "boolean") return null;
+  if (v.deleted === true) return { at: v.at, deleted: true };
+  if (typeof v.name !== "string" || !Array.isArray(v.items)) return null;
+  if (!v.items.every((i) => typeof i === "string")) return null;
+  const c = { at: v.at, name: v.name, items: [...v.items] };
+  if (v.deleted === false) c.deleted = false;
+  return c;
+}
+
 /**
  * One device's file, from its name and text. null when the text is not
  * state at all, as a file a sync service is halfway through writing.
@@ -86,23 +106,35 @@ export function parse(name, text) {
       if (p) places[k] = p;
     }
   }
+  const crates = {};
+  if (isObject(raw.crates)) {
+    for (const [k, v] of Object.entries(raw.crates)) {
+      const c = crate(v);
+      if (c) crates[k] = c;
+    }
+  }
   return {
     format: typeof raw.format === "string" ? raw.format : FORMAT,
     device: name.slice(0, -5), // the file name is the device, whatever the file says
     client: typeof raw.client === "string" ? raw.client : "",
     places,
     settings: { reader: reader(raw.settings?.reader) },
+    crates,
   };
 }
 
 export function empty(device, client = "web") {
-  return { format: FORMAT, device, client, places: {}, settings: { reader: null } };
+  return { format: FORMAT, device, client, places: {}, settings: { reader: null }, crates: {} };
 }
 
-/** For each key, the newest entry of all the files. */
+/**
+ * For each key, the newest entry of all the files. Deleted crates are
+ * kept in `crates`; `liveCrates` leaves them out.
+ */
 export function merge(states) {
-  const out = { places: {}, reader: null };
+  const out = { places: {}, reader: null, crates: {} };
   const wins = {};
+  const crateWins = {};
   let readerWin = null;
   const beats = (t, dev, w) => !w || t > w.t || (t === w.t && dev > w.device);
   for (const s of states) {
@@ -111,6 +143,12 @@ export function merge(states) {
       if (t === null || !beats(t, s.device, wins[k])) continue;
       wins[k] = { t, device: s.device };
       out.places[k] = p;
+    }
+    for (const [k, c] of Object.entries(s.crates || {})) {
+      const t = time(c.at);
+      if (t === null || !beats(t, s.device, crateWins[k])) continue;
+      crateWins[k] = { t, device: s.device };
+      out.crates[k] = c;
     }
     const r = s.settings?.reader;
     const t = r ? time(r.at) : null;
@@ -133,8 +171,14 @@ export function serialize(state) {
             .map((k) => [k, sort(v[k])]),
         )
       : v;
-  return JSON.stringify(sort(state), null, 2) + "\n";
+  const { crates, ...rest } = state;
+  const out = crates && Object.keys(crates).length ? { ...rest, crates } : rest;
+  return JSON.stringify(sort(out), null, 2) + "\n";
 }
+
+/** The crates that are not deleted, by id. */
+export const liveCrates = (merged) =>
+  Object.fromEntries(Object.entries(merged.crates || {}).filter(([, c]) => !c.deleted));
 
 export const samePlace = (a, b) =>
   !!a && !!b && a.chapter === b.chapter && a.sentence === b.sentence && a.track === b.track && a.ms === b.ms;
