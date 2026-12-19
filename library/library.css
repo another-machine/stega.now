@@ -1,0 +1,227 @@
+/* Layout for the library on top of amplib-ui. Values are tokens. */
+[hidden] {
+  display: none !important;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ht-flow);
+  padding: var(--ht-space-6);
+  /* room for the bar */
+  padding-block-end: calc(var(--ht-space-6) + 6rem);
+}
+section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ht-space-3);
+  width: 100%;
+}
+h1 a {
+  text-decoration: none;
+}
+h2,
+p {
+  margin: 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ht-space-3);
+}
+progress {
+  width: 100%;
+  max-width: 24rem;
+}
+
+/* sections: the app's sidebar, as a row */
+#sections button[aria-pressed="true"] {
+  background: var(--ht-ink);
+  color: var(--ht-paper);
+}
+
+/* cards: one square per item, whatever shape the picture is */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--ht-space-6);
+  max-width: var(--ht-page-max);
+}
+.card {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ht-space-1);
+  min-width: 0;
+  cursor: pointer;
+}
+.card:hover {
+  background: none;
+  color: inherit;
+}
+.card:hover img,
+.card:focus-visible img {
+  outline: 2px solid var(--ht-ink);
+  outline-offset: 2px;
+}
+.card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  display: block;
+  background: var(--ht-sunken);
+}
+.card__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card--problem .card__name::before {
+  content: "⚠ ";
+}
+
+/* detail: the picture beside what it holds */
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+  gap: var(--ht-flow-section);
+  align-items: start;
+  width: 100%;
+  max-width: var(--ht-page-max);
+}
+@media (max-width: 44rem) {
+  .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail > img {
+    max-width: 18rem;
+  }
+}
+.detail > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  box-shadow: var(--ht-raised);
+}
+.detail__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ht-space-3);
+  min-width: 0;
+}
+.problems {
+  color: var(--ht-ink);
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
+
+/* tracks */
+.tracks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  border-top: var(--ht-hairline) solid var(--ht-line);
+}
+.tracks li {
+  display: grid;
+  grid-template-columns: 2.2em minmax(0, 1fr) auto;
+  gap: var(--ht-space-3);
+  align-items: baseline;
+  padding-block: var(--ht-space-2);
+  border-bottom: var(--ht-hairline) solid var(--ht-line);
+  cursor: pointer;
+}
+.tracks li[aria-disabled="true"] {
+  cursor: default;
+  color: var(--ht-ink-faint);
+}
+.tracks li:hover:not([aria-disabled="true"]) .tracks__title {
+  text-decoration: underline;
+}
+.tracks li[aria-current="true"] .tracks__title {
+  font-weight: bold;
+}
+.tracks__n {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* other: what a plain stegassette holds */
+.entries {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ht-space-4);
+  width: 100%;
+}
+.entries pre {
+  white-space: pre-wrap;
+  max-width: var(--ht-measure);
+  margin: 0;
+}
+.entries img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* the bar: what is playing, always in reach */
+#bar {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  gap: var(--ht-space-4);
+  align-items: center;
+  padding: var(--ht-space-3) var(--ht-space-6);
+  background: var(--ht-paper);
+  border-top: var(--ht-hairline) solid var(--ht-line-strong);
+}
+#barArt {
+  width: 3.5rem;
+  height: 3.5rem;
+  object-fit: cover;
+  display: block;
+}
+.bar__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bar__text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar__ctrls {
+  display: flex;
+  align-items: center;
+  gap: var(--ht-space-2);
+}
+#barSeek {
+  width: min(22rem, 30vw);
+}
+#barTime {
+  font-variant-numeric: tabular-nums;
+  min-width: 7.5em;
+}
+@media (max-width: 44rem) {
+  #bar {
+    grid-template-columns: 3rem minmax(0, 1fr);
+  }
+  .bar__ctrls {
+    grid-column: 1 / -1;
+  }
+  #barSeek {
+    flex: 1;
+    width: auto;
+  }
+}

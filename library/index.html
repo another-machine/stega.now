@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>stegassette/library</title>
+    <link rel="stylesheet" href="../ui.css" />
+    <link rel="stylesheet" href="library.css" />
+  </head>
+  <body data-theme="auto" data-density="compact">
+    <h1><a href="/">Stegassette</a>/<wbr />Library</h1>
+
+    <section id="open">
+      <p class="u-dim">
+        A folder of stegassettes, read in this browser. Nothing leaves your computer.
+      </p>
+      <div class="row">
+        <button id="pick" type="button">Open Folder</button>
+        <input id="pickInput" type="file" webkitdirectory multiple hidden />
+        <button id="reopen" type="button" hidden></button>
+        <button id="rescan" type="button" hidden>Scan Again</button>
+        <span id="folder" class="u-faint ht-type-small"></span>
+      </div>
+      <p id="status" class="u-faint ht-type-small" hidden></p>
+      <progress id="progress" max="1" value="0" hidden></progress>
+    </section>
+
+    <nav id="sections" class="row" hidden></nav>
+
+    <section id="grid" class="cards" hidden></section>
+
+    <section id="detail" hidden></section>
+
+    <footer id="bar" hidden>
+      <img id="barArt" alt="" />
+      <div class="bar__text">
+        <span id="barTitle"></span>
+        <span id="barSub" class="u-faint ht-type-small"></span>
+        <span id="barLyric" class="ht-type-small"></span>
+      </div>
+      <div class="bar__ctrls">
+        <button id="barPrev" type="button" aria-label="Previous track">⏮</button>
+        <button id="barToggle" type="button">Play</button>
+        <button id="barNext" type="button" aria-label="Next track">⏭</button>
+        <input id="barSeek" type="range" min="0" max="1000" value="0" aria-label="Position" />
+        <span id="barTime" class="u-faint ht-type-small">0:00 / 0:00</span>
+      </div>
+    </footer>
+
+    <script type="module" src="library.js"></script>
+  </body>
+</html>

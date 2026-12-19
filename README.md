@@ -78,6 +78,16 @@ stegassette and deletes it with the stegassette.
   markdown, every plate, and the jacket. It keeps your place, sets the page
   to taste, and reads aloud a sentence at a time with the sentence lit.
 - [home](home/) — the player and the stegassette library. It was `/`.
+- [library](library/) — a folder of stegassettes on your own disk, read
+  where it sits. It is the web side of the stegassette app: the same
+  folder, grouped the same way (`catalog.js` ports the app's
+  `Catalog.swift`). Albums play here, part to part and track to track
+  with no gap, and show their lyrics. Books open in [books](books/), and
+  anything else in [home](home/), by a blob URL that is good while the
+  library stays open. Chrome and Edge remember the folder; Safari and
+  Firefox ask for it on each visit. Each file is decoded once, in
+  `worker.js`, and its summary and thumbnail stay in IndexedDB on this
+  device, never in the folder.
 - [inspect](inspect/) — a read-only report on stegassettes: the pattern,
   the entries, and the cover recovered from the key pixels.
 - [make](make/) — the editor. Drop in an image and some audio, and get a
