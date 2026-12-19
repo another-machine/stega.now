@@ -87,7 +87,13 @@ stegassette and deletes it with the stegassette.
   library stays open. Chrome and Edge remember the folder; Safari and
   Firefox ask for it on each visit. Each file is decoded once, in
   `worker.js`, and its summary and thumbnail stay in IndexedDB on this
-  device, never in the folder.
+  device, never in the folder. Places and reader settings do go in the
+  folder, one file per device in `.stega/state`, so a book or an album
+  resumes where any device left it. `state.js` holds the format and the
+  merge, the same rules as the app's `FolderState.swift`; the app repo's
+  `Fixtures/state` cases test both. Books get their place by
+  `localStorage` before they open, and their changes come back by
+  `storage` events, so `books/` knows nothing of folders.
 - [inspect](inspect/) — a read-only report on stegassettes: the pattern,
   the entries, and the cover recovered from the key pixels.
 - [make](make/) — the editor. Drop in an image and some audio, and get a

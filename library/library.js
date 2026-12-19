@@ -19,6 +19,8 @@
 
 import { catalog, counts } from "./catalog.js";
 import { normalizeLoop, keyLabel, fmtBpm } from "../loop/format.js";
+import { bookKey, albumKey, fileKey, time } from "./state.js";
+import { createStore } from "./folder-store.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -109,6 +111,25 @@ const state = {
   scanGen: 0,
 };
 
+// Places and reader settings, kept in the folder for every device.
+const store = createStore(() => showPlacesButton());
+
+async function showPlacesButton() {
+  const b = $("places");
+  if (!store.unsaved || (await store.canWrite())) return (b.hidden = true);
+  b.hidden = false;
+  if (state.handle) {
+    b.textContent = "Keep Places in the Folder";
+    b.onclick = () => store.allowWrites();
+  } else {
+    b.textContent = "Save Places…";
+    b.onclick = () => {
+      store.download();
+      setStatus("Put the file in the folder's .stega/state folder. Other devices then start where you stopped.");
+    };
+  }
+}
+
 // One button, two ways in: the picker where there is one, else the input.
 const hasPicker = () => "showDirectoryPicker" in window;
 
@@ -116,7 +137,8 @@ $("pick").addEventListener("click", async () => {
   if (!hasPicker()) return $("pickInput").click();
   let handle;
   try {
-    handle = await window.showDirectoryPicker({ id: "stega-library", mode: "read" });
+    // edit, so places can be kept in the folder; the pictures are never changed
+    handle = await window.showDirectoryPicker({ id: "stega-library", mode: "readwrite" });
   } catch (_) {
     return; // cancelled
   }
@@ -128,14 +150,48 @@ $("pickInput").addEventListener("change", (e) => {
   const list = [...e.target.files];
   if (!list.length) return;
   const files = new Map();
+  const stateFiles = [];
   for (const f of list) {
     const parts = (f.webkitRelativePath || f.name).split("/");
     const rel = parts.slice(1).join("/") || f.name;
+    if (rel.startsWith(".stega/state/") && rel.split("/").length === 3) {
+      stateFiles.push({ name: f.name, text: () => f.text() });
+      continue;
+    }
     if (!/\.png$/i.test(rel) || parts.some((p) => p.startsWith("."))) continue;
     files.set(rel, () => Promise.resolve(f));
   }
-  setFolder(list[0].webkitRelativePath.split("/")[0] || "folder", files);
+  const name = list[0].webkitRelativePath.split("/")[0] || "folder";
+  state.handle = null;
+  store.open(name, stateFiles).then(afterState);
+  setFolder(name, files);
 });
+
+// Another device may have moved on while this tab was away.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !state.handle) return;
+  await store.open(state.handle.name, await stateFilesIn(state.handle), state.handle);
+  afterState();
+});
+addEventListener("pagehide", () => store.flush());
+
+function afterState() {
+  showPlacesButton();
+  if (state.open && !np.playing) render();
+}
+
+async function stateFilesIn(handle) {
+  try {
+    const d = await (await handle.getDirectoryHandle(".stega")).getDirectoryHandle("state");
+    const out = [];
+    for await (const [name, h] of d.entries()) {
+      if (h.kind === "file") out.push({ name, text: async () => (await h.getFile()).text() });
+    }
+    return out;
+  } catch (_) {
+    return []; // no state yet
+  }
+}
 
 $("rescan").addEventListener("click", () => (state.handle ? openHandle(state.handle) : scan()));
 
@@ -149,7 +205,9 @@ $("rescan").addEventListener("click", () => (state.handle ? openHandle(state.han
   b.textContent = `Open ${handle.name} Again`;
   b.hidden = false;
   b.onclick = async () => {
-    if ((await handle.requestPermission({ mode: "read" })) === "granted") {
+    // asking to edit asks to read too; a refusal to edit still may read
+    const p = await handle.requestPermission({ mode: "readwrite" }).catch(() => "denied");
+    if (p === "granted" || (await handle.requestPermission({ mode: "read" })) === "granted") {
       b.hidden = true;
       openHandle(handle);
     }
@@ -174,6 +232,8 @@ async function openHandle(handle) {
     setStatus(`The folder could not be read. ${e.message}`);
     return;
   }
+  await store.open(handle.name, await stateFilesIn(handle), handle);
+  afterState();
   setFolder(handle.name, files);
 }
 
@@ -438,16 +498,22 @@ function albumDetail(a) {
     ),
     a.problems.length ? el("ul", { className: "problems" }, ...a.problems.map((p) => el("li", { textContent: p }))) : null,
     a.duplicates.length ? el("p", { className: "u-faint ht-type-small", textContent: `${plural(a.duplicates.length, "copy", "copies")} of files already here: ${a.duplicates.map((d) => d.path).join(", ")}` }) : null,
-    el(
-      "div",
-      { className: "row" },
-      el("button", {
-        type: "button",
-        textContent: "Play",
-        disabled: !a.tracks.some((t) => t.isComplete) || (!a.cover && a.encryptedParts),
-        onclick: () => playAlbum(a, Math.max(0, a.tracks.findIndex((t) => t.isComplete))),
-      }),
-    ),
+    (() => {
+      const can = a.tracks.some((t) => t.isComplete) && (a.cover || !a.encryptedParts);
+      const first = Math.max(0, a.tracks.findIndex((t) => t.isComplete));
+      const r = albumResume(a);
+      const row = el("div", { className: "row" });
+      if (r) {
+        row.append(
+          el("button", { type: "button", textContent: "Resume", disabled: !can, onclick: () => playAlbum(a, r.i, r.ms) }),
+          el("button", { type: "button", textContent: "Play from the Start", disabled: !can, onclick: () => playAlbum(a, first) }),
+          el("span", { className: "u-faint ht-type-small", textContent: `At track ${r.n}, ${clock(r.ms / 1000)}` }),
+        );
+      } else {
+        row.append(el("button", { type: "button", textContent: "Play", disabled: !can, onclick: () => playAlbum(a, first) }));
+      }
+      return row;
+    })(),
     list,
   );
   queueMicrotask(markCurrent);
@@ -464,7 +530,16 @@ function fileDetail(item) {
       body.append(
         el("h2", { textContent: m.title || fileTitle(item.path) }),
         ...facts(m.subtitle, [m.author, m.year].filter(Boolean).join(" · "), `${plural(m.chapters.length, "chapter")} · ${plural(m.words, "word")}${m.plates ? ` · ${plural(m.plates, "plate")}` : ""}`),
-        el("div", { className: "row" }, el("button", { type: "button", textContent: "Read", onclick: () => openIn("books", item) })),
+        (() => {
+          const p = store.place(bookKey(m.id));
+          const here = p?.chapter ? m.chapters.find((c) => c.id === p.chapter) : null;
+          return el(
+            "div",
+            { className: "row" },
+            el("button", { type: "button", textContent: here ? "Resume" : "Read", onclick: () => openIn("books", item) }),
+            here ? el("span", { className: "u-faint ht-type-small", textContent: `At “${here.title}”` }) : null,
+          );
+        })(),
         el("ol", {}, ...m.chapters.map((c) => el("li", { textContent: `${c.title} — ${plural(c.words, "word")}` }))),
       );
       break;
@@ -496,7 +571,17 @@ function fileDetail(item) {
         el(
           "div",
           { className: "row" },
-          el("button", { type: "button", textContent: "Play", onclick: () => playFile(item, { title: fileTitle(item.path), sub: m.title, ms: (m.frames / m.rate) * 1000 }) }),
+          ...(() => {
+            const total = (m.frames / m.rate) * 1000;
+            const play = (at) => playFile(item, { title: fileTitle(item.path), sub: m.title, ms: total, at });
+            const at = store.place(fileKey(item.path))?.ms || 0;
+            return at >= 5000 && at < total - 1000
+              ? [
+                  el("button", { type: "button", textContent: `Resume at ${clock(at / 1000)}`, onclick: () => play(at) }),
+                  el("button", { type: "button", textContent: "Play from the Start", onclick: () => play(0) }),
+                ]
+              : [el("button", { type: "button", textContent: "Play", onclick: () => play(0) })];
+          })(),
           el("button", { type: "button", textContent: m.video ? "Watch in the Player" : "Open in the Player", onclick: () => openIn("home", item) }),
         ),
         entryList(m.entries),
@@ -553,6 +638,7 @@ function entriesView(item) {
 // the reader holds the whole file once it has fetched it. The tab opens
 // during the click, before anything is awaited, or a browser blocks it.
 function openIn(page, item) {
+  if (page === "books") handBook(item.summary.id);
   const w = window.open("", "_blank");
   if (!w) return setStatus("The browser blocked the new tab. Allow pop-ups for this site, then try again.");
   state.files
@@ -566,6 +652,49 @@ function openIn(page, item) {
       setStatus(e.message);
     });
 }
+
+// ---- the books reader and the folder state --------------------------------
+// The reader keeps its place and settings in localStorage, which this page
+// shares. So the place from the folder goes in before the reader opens,
+// and each change the reader makes comes back as a storage event, to go
+// into the folder. The reader itself knows nothing of folders.
+
+const BOOK_POS = "stega-book:pos:";
+const BOOK_SETTINGS = "stega-book:settings";
+const READER_AT = "stega-library:reader-at"; // the reader settings' time here
+const REM = 16; // the app's size is in points, the reader's in rem
+
+function handBook(id) {
+  const p = store.place(bookKey(id));
+  if (p?.chapter) localStorage.setItem(BOOK_POS + id, JSON.stringify({ chapter: p.chapter, sentence: p.sentence || 0 }));
+  const r = store.reader();
+  if (r && time(r.at) > (time(localStorage.getItem(READER_AT)) ?? -1)) {
+    let s = {};
+    try {
+      s = JSON.parse(localStorage.getItem(BOOK_SETTINGS) || "{}");
+    } catch (_) {}
+    Object.assign(s, { font: r.font, size: r.size / REM, leading: r.leading, rate: r.rate });
+    localStorage.setItem(BOOK_SETTINGS, JSON.stringify(s));
+    localStorage.setItem(READER_AT, r.at);
+  }
+}
+
+addEventListener("storage", (e) => {
+  if (!e.key || e.newValue == null) return;
+  try {
+    if (e.key.startsWith(BOOK_POS)) {
+      const v = JSON.parse(e.newValue);
+      if (typeof v.chapter === "string")
+        store.setPlace(bookKey(e.key.slice(BOOK_POS.length)), { chapter: v.chapter, sentence: v.sentence | 0 });
+    } else if (e.key === BOOK_SETTINGS) {
+      const v = JSON.parse(e.newValue);
+      if (!["mono", "serif", "sans"].includes(v.font)) return;
+      store.setReader({ font: v.font, size: Math.round(v.size * REM * 100) / 100, leading: Number(v.leading), rate: Number(v.rate) });
+      const r = store.reader();
+      if (r) localStorage.setItem(READER_AT, r.at);
+    }
+  } catch (_) {}
+});
 
 // ---- the player -------------------------------------------------------------
 // A queue of tracks; a track is one or more parts, each one image. The
@@ -594,7 +723,7 @@ const np = {
   waiting: false,
 };
 
-async function playAlbum(a, t) {
+async function playAlbum(a, t, ms = 0) {
   let record = null,
     art = thumbUrl(a.cover);
   if (a.cover) {
@@ -623,18 +752,27 @@ async function playAlbum(a, t) {
       };
     });
   const start = queue.findIndex((q) => q.n === a.tracks[t].n);
-  load(queue, Math.max(0, start));
+  load(queue, Math.max(0, start), ms);
 }
 
-function playFile(item, { index, title, sub, loop, ms }) {
-  load([{ title, sub, art: thumbUrl(item), lyrics: null, loop, segs: [{ path: item.path, ms, index }] }], 0);
+// A loop is not a place to come back to; a recording is, by its path.
+function playFile(item, { index, title, sub, loop, ms, at = 0 }) {
+  const path = loop ? null : item.path;
+  load([{ title, sub, art: thumbUrl(item), lyrics: null, loop, path, segs: [{ path: item.path, ms, index }] }], 0, at);
 }
 
-function load(queue, t) {
+function load(queue, t, ms = 0) {
+  savePlace();
   stopSources();
   np.queue = queue;
   np.buffers.clear();
-  startTrack(t, 0, 0);
+  np.ended = false;
+  const q = queue[t];
+  // the part that holds `ms`, and how far into it
+  let rest = Math.max(0, Math.min(ms, trackMs(q) - 50)),
+    seg = 0;
+  while (seg < q.segs.length - 1 && rest >= q.segs[seg].ms) rest -= q.segs[seg++].ms;
+  startTrack(t, seg, rest / 1000);
 }
 
 const trackMs = (q) => q.segs.reduce((n, s) => n + s.ms, 0);
@@ -713,6 +851,7 @@ function position() {
 
 async function startTrack(t, seg, offset) {
   stopSources();
+  np.ended = false;
   const gen = np.gen;
   np.t = t;
   np.seg = seg;
@@ -784,6 +923,9 @@ function schedule(t, seg, buf, when, offset, gen) {
     if (np.sources.length) return; // the next part is already going
     // nothing scheduled after this one: the end, or a decode still running
     if (!next) {
+      // the end: next time, it starts over
+      savePlace(q.albumId ? 0 : t, 0);
+      np.ended = true;
       np.playing = false;
       np.base = 0;
       np.seg = 0;
@@ -806,7 +948,31 @@ function pause() {
   const pos = position();
   stopSources();
   np.base = pos - segStartMs(q, np.seg) / 1000;
+  savePlace();
   tick();
+}
+
+// ---- places: where an album or a recording was left, for every device ----
+
+let lastSaved = 0;
+function savePlace(t = np.t, ms = null) {
+  const q = np.queue[t];
+  if (!q || np.ended) return;
+  lastSaved = Date.now();
+  ms = ms ?? Math.round(position() * 1000);
+  if (q.albumId) store.setPlace(albumKey(q.albumId), { track: q.n, ms });
+  else if (q.path) store.setPlace(fileKey(q.path), { ms });
+}
+
+/** Where an album was left, past the first seconds of its first track. */
+function albumResume(a) {
+  const p = store.place(albumKey(a.id));
+  if (!p || !Number.isInteger(p.track)) return null;
+  const i = a.tracks.findIndex((t) => t.n === p.track && t.isComplete);
+  if (i < 0) return null;
+  const ms = p.ms || 0;
+  const first = a.tracks.find((t) => t.isComplete)?.n;
+  return p.track === first && ms < 5000 ? null : { i, n: p.track, ms };
 }
 
 function seekTo(sec) {
@@ -894,6 +1060,7 @@ function tick() {
   const line = q.lyrics ? lyricAt(q.lyrics, pos * 1000) : null;
   $("barLyric").textContent = line ? line.line : "";
   $("barLyric").hidden = !q.lyrics;
+  if (np.playing && !np.waiting && Date.now() - lastSaved > 5000) savePlace();
 }
 setInterval(tick, 100);
 
