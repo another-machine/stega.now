@@ -10,6 +10,18 @@ gets a panel with:
 
 The page runs fully in the browser. It uploads nothing. It stores nothing.
 
+Click either preview to study it pixel by pixel. The viewer fills the
+window and shows the encoded picture and the restored cover at one size:
+
+- space flips between them, in place
+- `+` and `-` step the zoom up to 6400%, `0` fits, `1` is actual size
+- a pinch or ctrl + wheel zooms at the pointer; double-click zooms in
+- the wheel or a drag pans
+- the bar reads the pixel under the pointer in both pictures
+
+It draws only one window of pixels, with smoothing off, so each pixel
+stays a square at any zoom, and a grid shows once pixels are large.
+
 Entries preview by kind:
 
 | entry        | preview                                          |
