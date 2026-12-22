@@ -148,8 +148,9 @@ of beats. So its length answers for the tempo, and only the integer has to
 be found. A song does not, and `detectLoopBeats` tests 1 to 64 beats.
 Across a 195-second track every candidate lands under any tempo floor, so
 it returns nothing — that is a song arriving, and the tempo comes from
-autocorrelation instead. Measured on a real 195-second track: **93.12 bpm
-against a true 93.42**, and F# minor named correctly.
+autocorrelation instead. Measured on a real 195-second track with
+music-detection 0.3.0: **93.50 bpm against a true 93.42**, and F# minor
+named correctly. A song that drifts comes back as its average.
 
 Synthesized loops with known ground truth, 2026-08-01:
 
